@@ -143,7 +143,9 @@ export function fromJsonLd(p: Json, base: string) {
   const price = parsePrice(
     (offers?.price ?? offers?.lowPrice) as string | number | undefined,
   );
-  const url = typeof p.url === "string" ? absolute(p.url, base) : undefined;
+  // Product pages sometimes leave out the product's own url and only name the page or the offer's.
+  const rawUrl = [p.url, offers?.url, p.mainEntityOfPage].find((u) => typeof u === "string");
+  const url = typeof rawUrl === "string" ? absolute(rawUrl, base) : undefined;
   const name = typeof p.name === "string" ? decodeEntities(p.name) : undefined;
   if (!price || !url || !name) return undefined;
 

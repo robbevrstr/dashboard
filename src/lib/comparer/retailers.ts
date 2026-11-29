@@ -13,6 +13,7 @@ import {
   text,
 } from "./html";
 import { renderHtml } from "./browser";
+import { matchesQuery } from "./specs";
 import type { RawOffer, RetailerId } from "./types";
 
 type Adapter = (query: string) => Promise<RawOffer[]>;
@@ -142,11 +143,36 @@ const bol: Adapter = async (query) => {
 // ---------- MediaMarkt ----------
 const MEDIAMARKT = "https://www.mediamarkt.be";
 
+// The search page only holds its first 12 results, and for a phone those are mostly cases.
+// The same search sorted by price, most expensive first, brings up the devices themselves.
+const MEDIAMARKT_SORTS = ["", "&sort=currentprice+desc"];
+
+/** "/nl/product/_google-pixel-10a-128-gb-zwart-5g-171959349.html" → "Google Pixel 10a 128 GB Zwart 5G" */
+function mediamarktSlugTitle(url: string) {
+  const slug = new URL(url).pathname.match(/\/_([a-z0-9-]+)-\d+\.html$/)?.[1];
+  return slug
+    ?.split("-")
+    .map((w) => (/^(gb|tb|\d+g)$/.test(w) ? w.toUpperCase() : w[0].toUpperCase() + w.slice(1)))
+    .join(" ");
+}
+
 const mediamarkt: Adapter = async (query) => {
-  const html = await fetchHtml(`${MEDIAMARKT}/nl/search.html?query=${q(query)}`);
-  return jsonLdProducts(html)
+  const pages = await Promise.allSettled(
+    MEDIAMARKT_SORTS.map((s) => fetchHtml(`${MEDIAMARKT}/nl/search.html?query=${q(query)}${s}`)),
+  );
+  const ok = pages.flatMap((p) => (p.status === "fulfilled" ? [p.value] : []));
+  if (!ok.length) throw (pages[0] as PromiseRejectedResult).reason;
+  return ok
+    .flatMap(jsonLdProducts)
     .map((p) => fromJsonLd(p, MEDIAMARKT))
-    .filter(present);
+    .filter(present)
+    .map((o) => {
+      // Some listings are named by model code ("GOOGLE GA09561-GB - 128 GB Obsidian 5G");
+      // their link still says what the product is.
+      if (matchesQuery(o.title, query)) return o;
+      const fromSlug = mediamarktSlugTitle(o.url);
+      return fromSlug && matchesQuery(fromSlug, query) ? { ...o, title: fromSlug } : o;
+    });
 };
 
 // ---------- Alternate ----------
@@ -186,12 +212,23 @@ const alternate: Adapter = async (query) => {
 // Results are filled in by JavaScript after load, so the page is rendered in Chrome.
 const VDB = "https://www.vandenborre.be";
 
+// Titles are all caps ("GOOGLE PIXEL 10a 128GB"); soften words without digits.
+function vdbTitle(name: string) {
+  return decodeEntities(name)
+    .replace(/\s+/g, " ")
+    .trim()
+    .replace(/\b([A-ZÀ-Ý])([A-ZÀ-Ý]{2,})\b/g, (_, a: string, b: string) => a + b.toLowerCase())
+    .replace(/\bIphone\b/g, "iPhone")
+    .replace(/\bIpad\b/g, "iPad");
+}
+
 const vandenborre: Adapter = async (query) => {
   const html = await renderHtml(`${VDB}/zoekresultaat?query=${q(query)}`, {
-    waitFor: '[data-gtm-list="search-product-list"]',
+    // Result tiles, or the product page that a search with a single hit lands on.
+    waitFor: '[data-gtm-list="search-product-list"], [data-gtm-list="product-detail"]',
     timeoutMs: 15000,
   });
-  return html
+  const offers = html
     .split(/class="[^"]*js-product-container/)
     .slice(1)
     .filter((tile) => tile.slice(0, 1500).includes('data-gtm-list="search-product-list"'))
@@ -215,13 +252,7 @@ const vandenborre: Adapter = async (query) => {
         decodeEntities(m[1]).trim(),
       );
       return {
-        // Titles are all caps ("GOOGLE PIXEL 10a 128GB"); soften words without digits.
-        title: decodeEntities(name)
-          .replace(/\s+/g, " ")
-          .trim()
-          .replace(/\b([A-ZÀ-Ý])([A-ZÀ-Ý]{2,})\b/g, (_, a: string, b: string) => a + b.toLowerCase())
-          .replace(/\bIphone\b/g, "iPhone")
-          .replace(/\bIpad\b/g, "iPad"),
+        title: vdbTitle(name),
         url: absolute(href, VDB)!,
         image: img ? `https:${img}` : undefined,
         price,
@@ -232,6 +263,14 @@ const vandenborre: Adapter = async (query) => {
       };
     })
     .filter(present);
+  if (offers.length) return offers;
+
+  // A search with a single hit lands on that product's page instead; its JSON-LD has the
+  // current (discounted) price.
+  return jsonLdProducts(html)
+    .map((p) => fromJsonLd(p, VDB))
+    .filter(present)
+    .map((o) => ({ ...o, title: vdbTitle(o.title) }));
 };
 
 // ---------- Amazon.be ----------
@@ -255,7 +294,13 @@ const amazon: Adapter = async (query) => {
       const title =
         part.match(/<h2[^>]*aria-label="([^"]+)"/)?.[1] ??
         part.match(/<h2[\s\S]*?<span[^>]*>([^<]+)</)?.[1];
-      const price = parsePrice(part.match(/class="a-offscreen">([^<]+)</)?.[1]);
+      // Without a featured offer ("Geen aanbevolen aanbod beschikbaar") Amazon only shows the
+      // lowest price from other sellers, in a separate block.
+      const price =
+        parsePrice(part.match(/class="a-offscreen">([^<]+)</)?.[1]) ??
+        parsePrice(
+          part.match(/data-cy="secondary-offer-recipe"[\s\S]*?class="a-color-base">([^<]+)</)?.[1],
+        );
       if (!asin || !title || !price) return undefined;
 
       const stars = part.match(/([\d,]+) van 5 sterren/);
