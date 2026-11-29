@@ -525,6 +525,10 @@ export function Comparer() {
                     ? `${visible.length} ${visible.length === 1 ? "offer" : "offers"}, ${formatPrice(lowest)} to ${formatPrice(highest)}`
                     : "No offers match these filters"}
                 </p>
+                <p className="mt-1 max-w-prose text-sm text-muted">
+                  Filtered automatically, so an accessory can slip in or a product can go missing.
+                  Always check the shop&apos;s own site before you buy.
+                </p>
               </div>
               <label className="flex items-center gap-2 text-sm">
                 <span className="text-muted">Sort by</span>
