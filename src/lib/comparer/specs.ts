@@ -25,7 +25,7 @@ export function matchesQuery(title: string, query: string) {
 // Matched inside words too, so "beschermhoes", "telefoonhoesje" and
 // "lensbescherming" are all caught.
 const ACCESSORY =
-  /(hoes|case|cover|protector|screensaver|bescherm|tempered|gehard|glas|folie|lader|charger|kabel|cable|adapter|houder|holder|mount|strap|bandje|skin|sticker|pouch|sleeve|etui|coque|stylus|wallet|bumper|portemonnee|lanyard|koord|kussen|cushion|earpad|reparatie|repair|vervang|replacement|onderdeel|spare|reserve|rechange|ersatz|hoofdband|dock)/;
+  /(hoes|case|cover|protector|screensaver|bescherm|tempered|gehard|glas|folie|lader|charger|kabel|cable|adapter|houder|holder|mount|strap|bandje|skin|sticker|pouch|sleeve|etui|coque|stylus|wallet|bumper|portemonnee|lanyard|koord|kussen|cushion|earpad|reparatie|repair|vervang|replacement|onderdeel|spare|reserve|rechange|ersatz|bicep|hoofdband|dock)/;
 
 /** Words that say a listing is made to fit another product, when they come before its name. */
 const FITS = /\b(voor|for|pour|fur|compatible|compatibel)\b/;
